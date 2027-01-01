@@ -1,59 +1,70 @@
 AWSTemplateFormatVersion: '2010-09-09'
 
-Description: 'Nested CloudFormation template to create an S3 bucket with versioning and public access blocking'
+Description: 'Nested CloudFormation template to create an AWS Glue database in the Glue Data Catalog'
 
 Parameters:
   ProjectName:
     Type: String
-    Description: "Project name to use as a bucket prefix"
+    Description: "Project name to use as a database name prefix"
     MinLength: 1
     MaxLength: 20
     AllowedPattern: "^[a-z0-9-]+$"
     ConstraintDescription: "Project name must be lowercase letters, numbers, and hyphens only"
 
-  BucketBaseName:
+  DatabaseBaseName:
     Type: String
-    Default: cfn-bucket
-    Description: Base name for the S3 bucket (account ID, environment, and region will be appended)
+    Default: cfn-database
+    Description: "Base name for the Glue database (account ID, environment, and region will be appended)"
+    AllowedPattern: "^[a-z0-9-]+$"
+    ConstraintDescription: "Database base name must be lowercase letters, numbers, and hyphens only"
 
-  environment:
+  Environment:
     Type: String
     Default: devl
-    Description: "Deployment environment for the S3 bucket"
+    Description: "Deployment environment for the Glue database"
 
   CiSuffix:
     Type: String
     Default: ""
-    Description: "Optional CI prefix to append to the bucket name"
+    Description: "Optional CI suffix to append to the database name"
 
 Conditions:
   HasCiSuffix: !Not [!Equals [!Ref CiSuffix, ""]]
 
 Resources:
-  S3Bucket:
-    Type: AWS::S3::Bucket
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Metadata:
+      com.aws.cloudformation:
+        Context:
+          why: "Provides a named database in the AWS Glue Data Catalog for the project, scoped to the deployment environment, account and region."
+          trust: {src: infer, conf: low, note: "rationale not documented"}
+          must:
+            - "DatabaseInput.Name must use only lowercase letters, numbers and underscores (Glue naming rule); the hyphen-to-underscore conversion in this template enforces it."
     Properties:
-      BucketName: !If
-        - HasCiSuffix
-        - !Sub '${ProjectName}-${BucketBaseName}-${AWS::AccountId}-${environment}-${AWS::Region}-${CiSuffix}'
-        - !Sub '${ProjectName}-${BucketBaseName}-${AWS::AccountId}-${environment}-${AWS::Region}'
-      VersioningConfiguration:
-        Status: Enabled
-      PublicAccessBlockConfiguration:
-        BlockPublicAcls: true
-        BlockPublicPolicy: true
-        IgnorePublicAcls: true
-        RestrictPublicBuckets: true
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        # Glue database names allow only lowercase letters, numbers and underscores,
+        # so hyphens are converted to underscores.
+        Name: !Join
+          - '_'
+          - !Split
+            - '-'
+            - !If
+              - HasCiSuffix
+              - !Sub '${ProjectName}-${DatabaseBaseName}-${AWS::AccountId}-${Environment}-${AWS::Region}-${CiSuffix}'
+              - !Sub '${ProjectName}-${DatabaseBaseName}-${AWS::AccountId}-${Environment}-${AWS::Region}'
+        Description: !Sub 'Glue database for ${ProjectName} (${Environment}) in ${AWS::Region}'
 
 Outputs:
-  S3BucketName:
-    Description: "Name of the S3 bucket"
-    Value: !Ref S3Bucket
+  GlueDatabaseName:
+    Description: "Name of the Glue database"
+    Value: !Ref GlueDatabase
     Export:
-      Name: !Sub "${AWS::StackName}-BucketName"
+      Name: !Sub "${AWS::StackName}-DatabaseName"
 
-  S3BucketArn:
-    Description: "ARN of the S3 bucket"
-    Value: !GetAtt S3Bucket.Arn
+  GlueDatabaseArn:
+    Description: "ARN of the Glue database"
+    Value: !Sub 'arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}'
     Export:
-      Name: !Sub "${AWS::StackName}-BucketArn"
+      Name: !Sub "${AWS::StackName}-DatabaseArn"
